@@ -8,6 +8,10 @@ This repository contains the MIT-licensed solver, tests, and integration code fo
 
 ## For players
 
+[Download ASJM Runtime 1.1 for Windows x64](https://github.com/leaf021231-boop/ASJM/releases/download/v1.1.0/ASJM.Runtime.zip)  ·  [Installation and checksum](https://github.com/leaf021231-boop/ASJM/releases/tag/v1.1.0)
+
+**Requires one separately obtained ASJM Barefoot, Low or High outfit pack.** No outfit packs are included in this repository or release.
+
 The code download is for developers. To play ASJM you need the Windows runtime and one compatible Mod Manager outfit pack. This source tree alone cannot be installed in Mod Manager. Only use release files whose origin and contents you trust.
 
 The public integration targets the Steam Windows x64 build 1.0.492.0, Tomb Raider Mod Manager 1.13.0, and .NET 8 x64. The three footwear configurations are barefoot, a 2 cm platform with an 11 cm rear height, and a 5 cm platform with a 16 cm rear height.
