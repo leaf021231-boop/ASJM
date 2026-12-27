@@ -17,6 +17,7 @@ static SRWLOCK lock=SRWLOCK_INIT;
 #define HEELZ_H2
 #include "h2live.h"
 #include "runtime.inc"
+#include "footwear.h"
 BOOL WINAPI DllMain(HMODULE self,DWORD reason,LPVOID reserved){
  (void)reserved;
  if(reason!=DLL_PROCESS_ATTACH)return TRUE;
@@ -24,8 +25,7 @@ BOOL WINAPI DllMain(HMODULE self,DWORD reason,LPVOID reserved){
  if(!n||n>=1024||!wcsrchr(path,L'\\')||_wcsicmp(wcsrchr(path,L'\\')+1,L"SOTTR.exe"))return TRUE;
  if(!setupPaths(self)||!QueryPerformanceFrequency(&frequency))return TRUE;
  if(n>=925)return TRUE;
- wcscpy(wcsrchr(path,L'\\')+1,L"bigfile._mod.asjm_low.000.000.nfo");
- hasSlots=hasHarness=GetFileAttributesW(path)!=INVALID_FILE_ATTRIBUTES;
+ hasSlots=hasHarness=(enabledOutfit(path)==1);
  if(!hasHarness)return TRUE;
  Byte *game=(Byte*)GetModuleHandleW(NULL);
  IMAGE_NT_HEADERS64 *pe=(IMAGE_NT_HEADERS64*)(game+((IMAGE_DOS_HEADER*)game)->e_lfanew);

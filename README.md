@@ -4,13 +4,23 @@ Active Squeeze and Jiggle Model for Shadow of the Tomb Raider
 
 ASJM keeps secondary motion running across animation changes. The solver remembers displacement and velocity between frames. When the character switches animations, the adapter can discard an abrupt change in the input velocity while allowing existing movement to settle naturally.
 
-This repository contains the MIT-licensed solver, tests, and integration code for the public ASJM 1.1 release. It does not include the game, outfit meshes, texture packs, private experiments or a prebuilt executable.
+This repository contains the MIT-licensed solver, tests, and integration code for the public ASJM 1.1.1 release. It does not include the game, outfit meshes, texture packs, private experiments or a prebuilt executable.
 
 ## For players
 
-[Download ASJM Runtime 1.1 for Windows x64](https://github.com/leaf021231-boop/ASJM/releases/download/v1.1.0/ASJM.Runtime.zip)  ·  [Installation and checksum](https://github.com/leaf021231-boop/ASJM/releases/tag/v1.1.0)
+[ASJM 1.1.1 installation and checksums](https://github.com/leaf021231-boop/ASJM/releases/tag/v1.1.1)
+
+| Your setup | Download |
+| --- | --- |
+| Already using ASJM 1.1, with or without Heel Sounds | [1.1.1 hotfix](https://github.com/leaf021231-boop/ASJM/releases/download/v1.1.1/ASJM-1.1.1-Hotfix.zip) |
+| Installing for the first time | [1.1.1 Windows x64 runtime](https://github.com/leaf021231-boop/ASJM/releases/download/v1.1.1/ASJM-1.1.1-Runtime.zip) |
+| Want optional heel audio and don't have the public 1.0 sound bank | [Heel Sounds bank](https://github.com/leaf021231-boop/ASJM/releases/download/v1.1.1/ASJM-1.1.1-Heel-Sounds-Bank.zip) |
+
+Close the game and panel, back up your ASJM folder, then merge the downloaded ASJM folder beside SOTTR.exe. The hotfix and full runtime both include the sound plug-ins. Skip the old Heel Sounds Runtime, which would overwrite the fix.
 
 **Requires one separately obtained ASJM Barefoot, Low or High outfit pack.** No outfit packs are included in this repository or release.
+
+Keep one outfit enabled in Mod Manager. ASJM identifies the installed models even if the ZIP has a Nexus date, a (CHOOSE ONE) label or a custom name. Close Mod Manager, open ASJM-Tactical.exe and click **Refresh mods** before launching.
 
 The code download is for developers. To play ASJM you need the Windows runtime and one compatible Mod Manager outfit pack. This source tree alone cannot be installed in Mod Manager. Only use release files whose origin and contents you trust.
 

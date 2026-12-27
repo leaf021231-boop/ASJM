@@ -23,17 +23,109 @@ internal sealed class Panel : Window {
     static readonly string[] variants={"Barefoot","Low","High"};
     static readonly string[] heights={"Barefoot","20 mm platform  /  110 mm heel","50 mm platform  /  160 mm heel"};
     internal static string HookName { get; private set; } = "";
-    static readonly string[] hashes={"8E7BEFE58BD225EFDF4A2CB4B294C851DBE916B2F9CC33EED7CAD6FE5EE90560","C61246574832A86E43902DA4EC6CAB7E2DDF87AA7E9D5BD18558DFE502D306F3","889B7DCA37061431A4E752C7B4B02926A70C7EF460E06804014F719106E97471"};
+    static readonly string[] soundHashes={"","7C58968947F8C99DAEEA254DEA0578E20203287E355B7D92E7AF3519BF8E6C18","5C523DB7DDD06D75FD721B211C62BBF37EE7BC9704B60FD446887A43569236A2"};
+    static readonly string soundBank=Path.Combine(root,"ASJM-Heel-Sounds.pcm");
+    static string chosenPlugin(int selected){
+        bool audio=selected>0&&File.Exists(soundBank);
+        string name=(audio?"ASJM-Sound-":"ASJM-")+variants[selected]+".dll";
+        if(audio&&digest(soundBank)!="007604D07BBDFD34B01C6DC28D45BC96F038D405CE258EC0EF00129E2C763DDF")
+            throw new Exception("Heel sound bank mismatch. Reinstall the sound pack or remove ASJM-Heel-Sounds.pcm.");
+        string file=Path.Combine(root,name);
+        if(!File.Exists(file)||digest(file)!=(audio?soundHashes:hashes)[selected])
+            throw new Exception("Missing or changed ASJM plug-in. Check "+name);
+        return name;
+    }
+    static readonly string[] hashes={"756A17B95AB5425D1319170885B49357FEAD7EB41D2FC6F37046DB0E5CEE4E19","E90BD709F0A3DE57BD5427E826D59A3DE773FE935A49CAF9D4022C678DC86A56","27177F1AB5381DB1F15BB9C4F78FB7FD2BAB9C0BE21735D7F4FC115219BFD02F"};
+    // Stable IDs for the shipped outfits, independent of mod title, date,
+    // compression, archive ID and priority. Both resources must belong to this mod.
+    static readonly string[][] outfitIds={
+        new[]{"0E534D1427E65F4E396A0AC5E8E48AFF059F7BAEEB99A702372DD20400B52CE9","F804AAED4ED864A1EFDC61F0B589D7BA312CEEC20AC21A8C7B76A2309D6B81A2"},
+        new[]{"A6BD9648BD55DF2B866CACBB875B312EF606B593A3EC968D7A105E8F2247B496","49DA223084085598A786C7FE407458DD2890C4CEC5F9D6ADEEAF27A8F18F0FCC"},
+        new[]{"1B4A283A3156082A2A1CB0AE3511D9916FA05E99200BF8333337F7F0B1093EBE","D1522A028882DDA5F0B72BEE36177CF25BED2F29D9A857A697E698EF108DC574"}
+    };
+    static int identifyOutfit(string tiger){
+        using var f=new FileStream(tiger,FileMode.Open,FileAccess.Read,FileShare.ReadWrite|FileShare.Delete);
+        byte[] h=readBlock(f,0,56,56);
+        int count=num(h,12),id=num(h,16);
+        if(num(h,0)!=0x53464154||num(h,4)!=5||id<1||id>255||count<2||count>8192||num(h,20)!=0)return -1;
+        byte[] tab=readBlock(f,56,32*count,262144);
+        int found=-1,mask=0;
+        for(int j=0;j<tab.Length;j+=32){
+            int probe=BitConverter.ToUInt64(tab,j) switch{
+                0xd0c40cd6b45b5e93UL=>0,
+                0x97c33b0ff7a9a0e1UL=>1,
+                _=>-1
+            };
+            if(probe<0||(mask&(1<<probe))!=0||tab[j+26]!=id||tab[j+27]!=0||BitConverter.ToUInt16(tab,j+24)!=0)continue;
+            int length=num(tab,j+20);if(length==0)length=num(tab,j+16);
+            var b=decodeBlock(readBlock(f,num(tab,j+28),length,8388608),8388608);
+            if(b.Length<40||num(b,0)!=23)continue;
+            int n=num(b,24),inc=num(b,4),dep=num(b,8);
+            if(n<1||inc<0||dep<0||40L+48L*n+inc+dep>b.Length)continue;
+            for(int a=0;a<n;a++){
+                int t=40+24*a,loc=t+24*n+inc+dep;
+                if(num(b,t+12)!=(probe==0?321713:321421)||b[loc+10]!=id||
+                    b[loc+11]!=0||BitConverter.ToUInt16(b,loc+8)!=0)continue;
+                long size=(long)num(b,t)+(num(b,t+8)>>>8);
+                if(size!=1774656&&size!=2722464)continue;
+                var raw=decodeBlock(readBlock(f,num(b,loc+12),num(b,loc+16),4194304),(int)size);
+                if(raw.Length!=size)return -1;
+                string hash=Convert.ToHexString(SHA256.HashData(raw));
+                int which=Array.FindIndex(outfitIds,pair=>pair[probe]==hash);
+                if(which<0||(found>=0&&found!=which))return -1;
+                mask|=1<<probe;found=which;
+                if(mask==3)return found;
+                break;
+            }
+        }
+        return -1;
+    }
+    static string outfitMarker="";
     static int footwear(){
         int selected=-1;
-        for(int i=0;i<3;i++){
-            if(!File.Exists(Path.Combine(modDir,"bigfile._mod.asjm_"+variants[i].ToLowerInvariant()+".000.000.nfo")))continue;
-            if(selected>=0)return -2;
-            selected=i;
-        }
+        string marker="";
+        outfitMarker="";
+        bool incomplete=false;
+        try{
+            foreach(string file in Directory.EnumerateFiles(modDir,"bigfile._mod.*.000.000.nfo")){
+                string name=Path.GetFileName(file);
+                if(name.Equals("bigfile._mod._load_order.000.000.nfo",StringComparison.OrdinalIgnoreCase))continue;
+                // A recognizable title can provide a repair hint, never authorize a plug-in.
+                bool hint=System.Text.RegularExpressions.Regex.IsMatch(name,@"\Abigfile\._mod\.asjm[-_](?:heels[-_])?(?:barefoot|low|high)(?:[-_.])",
+                    System.Text.RegularExpressions.RegexOptions.IgnoreCase|System.Text.RegularExpressions.RegexOptions.CultureInvariant);
+                try{
+                    string tiger=Path.ChangeExtension(file,".tiger");
+                    if(!File.Exists(tiger)){incomplete|=hint;continue;}
+                    int i=identifyOutfit(tiger);
+                    if(i<0){incomplete|=hint;continue;}
+                    if(selected>=0)return -2;
+                    marker=name;
+                    selected=i;
+                }catch(Exception e)when(e is IOException or UnauthorizedAccessException or InvalidDataException or ArgumentException or OverflowException){
+                    incomplete|=hint;
+                }
+            }
+        }catch(Exception e)when(e is IOException or UnauthorizedAccessException){return -4;}
+        if(incomplete)return -3;
+        outfitMarker=marker;
         return selected;
     }
-    static string shoeLabel(int index)=>index>=0?heights[index]:index==-2?"Multiple ASJM outfits enabled. Keep only one.":"Install one ASJM outfit in Mod Manager.";
+    static string outfitToken(int selected){
+        if(selected<0||selected>=variants.Length||outfitMarker.Length==0)throw new Exception("Refresh mods before launching.");
+        return selected.ToString(CultureInfo.InvariantCulture)+"|"+outfitMarker;
+    }
+    static string shoeLabel(int index)=>index switch{
+        >=0=>heights[index],
+        -2=>"Multiple ASJM outfits enabled. Keep only one and refresh mods.",
+        -3=>"Cannot verify the ASJM outfit. Reinstall its public ZIP with Mod Manager 1.13.0 and refresh mods.",
+        -4=>"Cannot read the game folder. Check folder access and refresh mods.",
+        _=>"Enable one ASJM outfit in Mod Manager, then refresh mods."
+    };
+    int installedOutfit=-1;
+    string idleState()=>installedOutfit<0?shoeLabel(installedOutfit):
+        harnessConflict?"Disable the original Leather Harness and refresh mods.":
+        oldExtras?"Disable old ASJM extras and refresh mods.":"Ready to launch";
+
     static string digest(string path){using var stream=File.OpenRead(path);return Convert.ToHexString(SHA256.HashData(stream));}
     readonly DispatcherTimer timer=new(){Interval=TimeSpan.FromSeconds(1)};
     readonly TextBlock state=new(){FontSize=17,TextWrapping=TextWrapping.Wrap,Foreground=Brush.Parse("#88E6CD")};
@@ -68,7 +160,7 @@ internal sealed class Panel : Window {
     readonly Button launch=new(){Content="Launch SOTTR",FontSize=15,Padding=new Thickness(16,9),Background=Brush.Parse("#89E4CB"),Foreground=Brush.Parse("#112C2C")};
     static bool gameOpen()=>Process.GetProcessesByName("SOTTR").Length>0;
     static bool managerOpen()=>Process.GetProcessesByName("TrRebootTools.ModManager").Length>0;
-    void canStart(){launch.IsEnabled=!busy&&!cleaning&&!closed&&session==null&&!gameOpen();}
+    void canStart(){launch.IsEnabled=installedOutfit>=0&&!harnessConflict&&!oldExtras&&!busy&&!cleaning&&!closed&&session==null&&!gameOpen();}
     readonly DispatcherTimer idTimer=new(){Interval=TimeSpan.FromSeconds(60)};
     Action? showMods;
     static TextBlock text(string s,int size=14)=>new(){Text=s,FontSize=size,TextWrapping=TextWrapping.Wrap,Foreground=Brush.Parse("#EDF4F5")};
@@ -213,10 +305,10 @@ internal sealed class Panel : Window {
     }
 
     public Panel(){
-        Title="ASJM 1.1   ·   Shadow of the Tomb Raider";Width=720;Height=880;CanResize=true;MinWidth=565;MinHeight=480;
+        Title="ASJM 1.1.1   ·   Shadow of the Tomb Raider";Width=720;Height=880;CanResize=true;MinWidth=565;MinHeight=480;
         RequestedThemeVariant=Avalonia.Styling.ThemeVariant.Dark;Background=Brush.Parse("#15242B");Foreground=Brushes.White;
         Content=new ScrollViewer{Content=stack};
-        stack.Children.Add(text("SHADOW OF THE TOMB RAIDER      /      ASJM  1.1    /    COMPATIBILITY PATCH",12));
+        stack.Children.Add(text("SHADOW OF THE TOMB RAIDER      /      ASJM  1.1.1    /    COMPATIBILITY PATCH",12));
         stack.Children.Add(text("Outfits and physics",25));
         var actions=new StackPanel{Orientation=Avalonia.Layout.Orientation.Horizontal,Spacing=10};
         var save=new Button{Name="ApplyButton",Content="Apply settings",Padding=new Thickness(14,10)};
@@ -273,6 +365,13 @@ internal sealed class Panel : Window {
         heelPage.Children.Add(shoeStatus);
         heelPage.Children.Add(text("Choose one footwear package in Mod Manager while the game is closed. Refresh mods after changing it.",13));
         heelPage.Children.Add(heels);
+        var volume=new Slider{Name="HeelVolume",Minimum=-13,Maximum=12,Value=Math.Clamp(conf.GetValueOrDefault("HeelVolumeDB",0),-13,12),TickFrequency=1,IsSnapToTickEnabled=true,Height=24};
+        var soundLabel=text("");
+        void showLevel()=>soundLabel.Text=!File.Exists(soundBank)?"Heel sound pack is absent":!volume.IsEnabled?"Heel sounds require Low or High with lift enabled":volume.Value< -12?"Heel volume    Muted":"Heel volume    "+Math.Round(volume.Value).ToString("+0;-0;0",CultureInfo.InvariantCulture)+" dB";
+        heelPage.Children.Add(soundLabel);heelPage.Children.Add(volume);
+        void showVolume(){volume.IsEnabled=heels.IsEnabled&&heels.IsChecked==true&&File.Exists(soundBank);showLevel();}
+        volume.ValueChanged+=(_,_)=>showLevel();
+        heels.IsCheckedChanged+=(_,_)=>showVolume();
 
         var syncHair=new CheckBox{Content="Move hair anchors with the head",IsChecked=conf.GetValueOrDefault("HeelzHair",1)==1};
         heelPage.Children.Add(syncHair);
@@ -345,7 +444,7 @@ internal sealed class Panel : Window {
         string describe(string x)=>"Makeup "+(x[0]=='1'?"on":"off")+"   ·   Female Animations "+(x[1]=='1'?"on":"off");
         void displayMods(){
             string actual=currentChoices();
-            int which=footwear();
+            int which=installedOutfit=footwear();
             installed.Text=shoeLabel(which)+"     ·     "+describe(actual);
             shoeStatus.Text=shoeLabel(which);
             for(int i=0;i<3;i++)summaries[i].Text=statusMod[i];
@@ -353,7 +452,7 @@ internal sealed class Panel : Window {
                 "Leather Harness · "+statusMod[2]+". See Mods for Nexus #567.";
             if(harnessConflict)installed.Text+="\nDisable the original Leather Harness in Mod Manager, keep it installed and refresh.";
             if(oldExtras)installed.Text+="\nDisable the old ASJM makeup and animation packs. Use the originals on the Mods tab.";
-            heels.IsEnabled=syncHair.IsEnabled=trim.IsEnabled=which>0;
+            heels.IsEnabled=syncHair.IsEnabled=trim.IsEnabled=which>0;showVolume();
             heels.IsVisible=syncHair.IsVisible=trim.IsVisible=trimLabel.IsVisible=which>0;
             if(File.Exists(pending)&&choices()!=actual)installed.Text+="\nQueued        "+describe(choices());
         }
@@ -371,7 +470,7 @@ internal sealed class Panel : Window {
         }
         readMods();
         reload.Click+=(_,_)=>{
-            try{readMods();canStart();help.Text="Mod status refreshed. Your other edits are unchanged.";}
+            try{readMods();canStart();if(session==null&&!gameOpen()&&!cleaning){state.Text=idleState();info.Text="";}help.Text="Mod status refreshed. Your other edits are unchanged.";}
             catch(Exception e){help.Text=e.Message;}
         };
         void write(){
@@ -390,6 +489,7 @@ internal sealed class Panel : Window {
                 data+="HeelzHair="+(syncHair.IsChecked==true?"1":"0")+"\r\n";
                 data+="HideStowedGear="+(fitted()&&gearCheck.IsChecked==true?"0":"1")+"\r\n";
                 for(int i=0;i<5;i++)data+=slotKeys[i]+"="+Math.Max(0,selectors[i].SelectedIndex)+"\r\n";
+                data+="HeelVolumeDB="+Math.Round(volume.Value).ToString(CultureInfo.InvariantCulture)+"\r\n";
                 data+="HeelzTrimMM="+Math.Round(trim.Value).ToString(CultureInfo.InvariantCulture)+"\r\n";
                 File.WriteAllText(settings+".new",data,Encoding.ASCII);File.Move(settings+".new",settings,true);
                 queue(picked());
@@ -400,6 +500,8 @@ internal sealed class Panel : Window {
             try {
                 if(start&&(session!=null||gameOpen()))throw new Exception("SOTTR is already running.");
                 scanMods();
+                if(footwear()!=installedOutfit){readMods();throw new Exception(installedOutfit<0?shoeLabel(installedOutfit):"Footwear changed. Review the refreshed options and try again.");}
+                if(start&&installedOutfit<0)throw new Exception(shoeLabel(installedOutfit));
                 if(stamp()!=baseline){readMods();throw new Exception("Installed mods changed. Review the refreshed options and try again.");}
                 if(start&&harnessConflict)throw new Exception("Keep Leather Harness installed but disable it in Mod Manager to prevent outfit conflicts. Then refresh.");
                 if(start&&oldExtras)throw new Exception("Disable ASJM 1.0 makeup and animation packages, then refresh. Get the originals on the Mods tab.");
@@ -415,8 +517,8 @@ internal sealed class Panel : Window {
                 await prepareChoices();
                 if(closed)return;
                 readMods();
-                state.Text="Ready to launch";
-                help.Text="Settings saved and installed mods verified.";
+                state.Text=idleState();
+                help.Text="Settings saved.";
                 if(start){
                     if(harnessConflict||oldExtras||!mods.SequenceEqual(originalsBefore)||currentChoices()!=expected)throw new Exception("The original packages changed. Review the refreshed mods before launching.");
                     begin();
@@ -450,11 +552,11 @@ internal sealed class Panel : Window {
         timer.Tick+=(_,_)=>{
             canStart();
             if(session!=null || gameOpen())refresh();
-            else if(!busy&&!cleaning&&state.Text=="SOTTR already running"){state.Text="Ready to launch";info.Text="";}
+            else if(!busy&&!cleaning&&state.Text=="SOTTR already running"){state.Text=idleState();info.Text="";}
         };
         Loaded+=(_,_)=>{
             canStart();
-            state.Text=gameOpen()?"SOTTR already running":"Ready to launch";
+            state.Text=gameOpen()?"SOTTR already running":idleState();
             info.Text="All five outfits support body physics, bow contact and Classic Bind cuffs.";
             timer.Start();
         };
@@ -529,7 +631,7 @@ internal sealed class Panel : Window {
         catch(Exception e){state.Text="Session cleanup failed";info.Text=e.Message;return;}
         finally{cleaning=false;canStart();}
         if(closed)return;
-        state.Text=gameOpen()?"SOTTR already running":"Ready to launch";
+        state.Text=gameOpen()?"SOTTR already running":idleState();
         info.Text=File.Exists(pending)?"Queued mods will apply when you press Apply settings or Launch SOTTR.":"Adjust settings or launch again from this window.";
         showMods?.Invoke();
     }
@@ -539,9 +641,9 @@ internal sealed class Panel : Window {
             if(!File.Exists(game)||digest(game)!=build)throw new Exception("This build requires the verified SOTTR 492 Steam game files.");
             int selected=footwear();
             if(selected<0)throw new Exception(shoeLabel(selected));
+            if(selected!=installedOutfit)throw new Exception("Footwear changed. Refresh mods and try again.");
             if(File.Exists(Path.Combine(modDir,"bigfile._mod.asjm_native_physics.000.000.nfo")))throw new Exception("Disable the H2.8 development overlays before starting this release.");
-            HookName="ASJM-"+variants[selected]+".dll";
-            if(digest(Path.Combine(root,HookName))!=hashes[selected])throw new Exception("The ASJM plug-in is missing or has changed.");
+            HookName=chosenPlugin(selected);
             if(!GameProcess.SupportsHooking(game,CdcGame.Shadow,out var reason))throw new Exception(reason);
             if(!IsVisible||session!=null||managerOpen())throw new Exception("Close Mod Manager and wait for the previous session to end.");
             last="";
@@ -551,7 +653,12 @@ internal sealed class Panel : Window {
             var active=new GameProcess(game,CdcGame.Shadow);
             session=active;
             active.Exited+=()=>Dispatcher.UIThread.Post(async ()=>await finish(active));
-            active.Start();
+            const string key="ASJM_OUTFIT_111";
+            string? previous=Environment.GetEnvironmentVariable(key);
+            try{
+                Environment.SetEnvironmentVariable(key,outfitToken(selected));
+                active.Start();
+            }finally{Environment.SetEnvironmentVariable(key,previous);}
         }catch(Exception e){
             releaseId();var failed=session;session=null;failed?.Dispose();
             state.Text="Launch stopped";info.Text=e.Message;
