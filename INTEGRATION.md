@@ -1,12 +1,12 @@
 # Windows integration notes
 
-This tree separates the independently buildable solver from the Windows integration. It tracks the public ASJM 1.1.1 configuration. It excludes the later private build.
+This tree separates the independently buildable solver from the Windows integration. It tracks the public ASJM 1.1.2 configuration. It excludes the later private build.
 
 ## Launcher
 
 The files in panel are an overlay for the HookTool project in [TR Reboot Mod Tools at a79c48b](https://github.com/arcusmaximus/TrRebootModTools/tree/a79c48b75f1ffaaf623dc73a625211bf98ff0504). Use a disposable copy of that revision and retain its dependencies and notices. Copy the four files from panel into the upstream HookTool directory. Build HookTool.csproj with the .NET SDK targeting .NET 8 and PublishAot set to false. The other upstream projects, controls and resources come from that checkout.
 
-The launcher checks the targeted game executable, the selected footwear pack and the native DLL hashes. The hashes in Panel.cs refer to the published 1.1.1 build. A source rebuild may differ. Preserve integrity checks and document the exact artifacts used for any new release.
+The launcher checks the targeted game executable, the selected footwear pack and the native DLL hashes. The hashes in Panel.cs refer to the published 1.1.2 build. A source rebuild may differ. Preserve integrity checks and document the exact artifacts used for any new release.
 
 ## Native side
 
@@ -29,7 +29,7 @@ The panel reads local mod records, applies selected options, writes settings and
 
 Do not upload game archives, third-party mod files, saves, logs, personal configuration, local paths or private builds in issues or pull requests. Use synthetic input for solver reports where possible.
 
-## 1.1.1 optional heel audio
+## 1.1.2 optional heel audio
 
 Build Barefoot, Low and High as usual. Also build SoundLow and SoundHigh from
 their own Tactical.c, adding the corresponding Low or High include path after
@@ -43,3 +43,14 @@ enabled mod archive. The hashes in outfitIds are for the public 1.1 outfit
 ZIPs. Update them for changed models. Pass the selected index and actual
 marker name via the launch-only ASJM_OUTFIT_111 environment variable.
 The native guard checks that the pair still exists before activating.
+
+### Bank selection
+
+The panel checks the size and SHA-256 of the public PCM data. A verified
+loose PCM in the ASJM folder has priority. Otherwise it searches enabled
+Mod Manager archives for the same uncompressed payload. Disabled entries
+are ignored for playback. The launch-only ASJM_BANK_112 variable carries
+the decimal byte offset, a vertical bar and the filename. Offset zero
+selects a loose PCM. A positive offset selects a Mod Manager TIGER in the
+game folder. The worker checks the filename, bounds and payload CRC before
+playback. The public 1.0 and 1.1.1 banks use the same audio data.

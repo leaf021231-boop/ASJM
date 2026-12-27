@@ -4,11 +4,35 @@
 #include <xaudio2.h>
 typedef HRESULT (WINAPI *FSCreate)(IXAudio2**,UINT32,XAUDIO2_PROCESSOR);
 static int fsLoad(Byte *p,const wchar_t *name,unsigned len,unsigned expected){
- wchar_t path[1024];wcscpy(path,configFile);wchar_t *slash=wcsrchr(path,L'\\');
- if(!slash)return 0;wcscpy(slash+1,name);
+ wchar_t path[1024],source[300];
+ wcscpy(path,configFile);
+ wchar_t *slash=wcsrchr(path,L'\\');
+ if(!slash)return 0;
+ DWORD size=GetEnvironmentVariableW(L"ASJM_BANK_112",source,300);
+ if(size>=300)return 0;
+ LONGLONG offset=0;
+ if(size){
+  wchar_t *end=NULL;
+  offset=wcstoll(source,&end,10);
+  if(end==source||*end!=L'|'||offset<0||offset>2147483647LL)return 0;
+  name=end+1;
+  if(wcspbrk(name,L"\\/:*?\"<>|"))return 0;
+  const wchar_t *ext=wcsrchr(name,L'.');
+  if(!ext)return 0;
+  if(offset){
+   if(_wcsicmp(ext,L".tiger")||_wcsnicmp(name,L"bigfile._mod.",13))return 0;
+   *slash=0;slash=wcsrchr(path,L'\\');if(!slash)return 0;
+  }else if(_wcsicmp(ext,L".pcm"))return 0;
+ }
+ if((size_t)(slash-path)+2+wcslen(name)>1024)return 0;
+ wcscpy(slash+1,name);
  HANDLE file=CreateFileW(path,GENERIC_READ,FILE_SHARE_READ,NULL,OPEN_EXISTING,FILE_ATTRIBUTE_NORMAL,NULL);
  if(file==INVALID_HANDLE_VALUE)return 0;
- DWORD bytes=0;int valid=GetFileSize(file,NULL)==len&&ReadFile(file,p,len,&bytes,NULL)&&bytes==len;
+ LARGE_INTEGER total,at;at.QuadPart=offset;
+ DWORD bytes=0;
+ int valid=GetFileSizeEx(file,&total)&&(offset?total.QuadPart>=offset+len:total.QuadPart==len)&&
+           SetFilePointerEx(file,at,NULL,FILE_BEGIN)&&ReadFile(file,p,len,&bytes,NULL)&&bytes==len;
+
  CloseHandle(file);if(!valid)return 0;
  unsigned table[256];for(unsigned i=0;i<256;i++){unsigned c=i;for(int j=0;j<8;j++)c=(c>>1)^((c&1)?0xedb88320u:0);table[i]=c;}
  unsigned crc=~0u;for(unsigned i=0;i<len;i++)crc=(crc>>8)^table[(crc^p[i])&255];

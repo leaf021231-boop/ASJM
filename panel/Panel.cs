@@ -23,13 +23,84 @@ internal sealed class Panel : Window {
     static readonly string[] variants={"Barefoot","Low","High"};
     static readonly string[] heights={"Barefoot","20 mm platform  /  110 mm heel","50 mm platform  /  160 mm heel"};
     internal static string HookName { get; private set; } = "";
-    static readonly string[] soundHashes={"","7C58968947F8C99DAEEA254DEA0578E20203287E355B7D92E7AF3519BF8E6C18","5C523DB7DDD06D75FD721B211C62BBF37EE7BC9704B60FD446887A43569236A2"};
-    static readonly string soundBank=Path.Combine(root,"ASJM-Heel-Sounds.pcm");
+    static readonly string[] soundHashes={"","32444AF7EE1459C3DCD7E6E2CC0EA9A54E0C3829D297253A6720E264C67A6DEF","C3ACB0DAA8FBB8DF8B2FCD757346D15E89351770F2DE0062886F7E79A982E1C1"};
+    const int bankSize=60586042;
+    const string bankHash="007604D07BBDFD34B01C6DC28D45BC96F038D405CE258EC0EF00129E2C763DDF";
+    static string? bankToken;
+    static string bankStatus="";
+    static bool bankBroken;
+    static bool bankBytes(FileStream f,int offset){
+        if(offset<0||offset>f.Length-bankSize)return false;
+        f.Position=offset;
+        using var hash=IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
+        var buf=new byte[65536];
+        for(int remaining=bankSize;remaining>0;){
+            int count=Math.Min(buf.Length,remaining);
+            f.ReadExactly(buf,0,count);
+            hash.AppendData(buf,0,count);
+            remaining-=count;
+        }
+        return Convert.ToHexString(hash.GetHashAndReset())==bankHash;
+    }
+    static void scanBank(){
+        bankToken=null;bankBroken=false;
+        bankStatus="Heel sounds optional · Enable the bank in Mod Manager or put its PCM in the ASJM folder, then refresh.";
+        bool disabled=false;
+        foreach(string path in Directory.EnumerateFiles(root,"*.pcm").OrderByDescending(p=>Path.GetFileName(p).Equals("ASJM-Heel-Sounds.pcm",StringComparison.OrdinalIgnoreCase))){
+            bool expected=Path.GetFileName(path).Equals("ASJM-Heel-Sounds.pcm",StringComparison.OrdinalIgnoreCase);
+            try{
+                using var f=File.OpenRead(path);
+                if(f.Length==bankSize&&bankBytes(f,0)){
+                    bankToken="0|"+Path.GetFileName(path);bankStatus="Heel sounds · ASJM folder";bankBroken=false;return;
+                }
+            }catch(Exception e)when(e is IOException or UnauthorizedAccessException){}
+            bankBroken|=expected;
+        }
+        foreach(string marker in Directory.EnumerateFiles(modDir,"bigfile._mod.*.000.000.nfo*")){
+            bool off=marker.EndsWith(".nfo.disabled",StringComparison.OrdinalIgnoreCase);
+            if(!off&&!marker.EndsWith(".nfo",StringComparison.OrdinalIgnoreCase))continue;
+            var path=Path.ChangeExtension(off?marker[..^9]:marker,".tiger");
+            try{
+                if(!File.Exists(path))continue;
+                using var f=new FileStream(path,FileMode.Open,FileAccess.Read,FileShare.ReadWrite|FileShare.Delete);
+                var h=readBlock(f,0,56,56);
+                int count=num(h,12),id=num(h,16);
+                if(num(h,0)!=0x53464154||num(h,4)!=5||id<1||id>255||count<1||count>8192||num(h,20)!=0)continue;
+                var tab=readBlock(f,56,count*32,262144);
+                for(int j=0;j<tab.Length;j+=32){
+                    if(tab[j+26]!=id||tab[j+27]!=0||BitConverter.ToUInt16(tab,j+24)!=0)continue;
+                    bool known=BitConverter.ToUInt64(tab,j)==0x6ad2cfe104d0903bUL;
+                    int offset=num(tab,j+28);
+                    if(num(tab,j+16)==bankSize&&num(tab,j+20)==0&&offset>=56+count*32&&bankBytes(f,offset)){
+                        if(off){disabled=true;break;}
+                        bankToken=offset.ToString(CultureInfo.InvariantCulture)+"|"+Path.GetFileName(path);
+                        bankStatus="Heel sounds · Mod Manager";bankBroken=false;return;
+                    }
+                    if(known&&!off)bankBroken=true;
+                }
+            }catch(Exception e)when(e is IOException or UnauthorizedAccessException or InvalidDataException){continue;}
+        }
+        if(bankBroken)bankStatus="Heel sound bank mismatch. Reinstall the matching bank or remove the invalid copy.";
+        else if(disabled)bankStatus="Heel sound bank installed but disabled. Enable it in Mod Manager and refresh.";
+    }
+    // MM can be extracted under its unmodified Nexus download name.
+    static string managerPath(){
+        var opts=new EnumerationOptions{RecurseSubdirectories=true,MaxRecursionDepth=2,
+            AttributesToSkip=FileAttributes.ReparsePoint,IgnoreInaccessible=true};
+        foreach(string exe in Directory.EnumerateFiles(modDir,"TrRebootTools.ModManager.exe",opts)){
+            string dll=Path.ChangeExtension(exe,".dll");
+            try{
+                if(File.Exists(dll)&&digest(exe)=="34F0976BB4E98FB7A8C4C8C6E4267C17E1468790986BEFB2ABAD76430ADDB77D"&&
+                    digest(dll)=="45E0621DD20B93F5FB447652248C43EA955F89F31F4D447B179CE69BE0FF54E5")return exe;
+            }catch(Exception e)when(e is IOException or UnauthorizedAccessException){}
+        }
+        throw new Exception("Apply these choices directly in Mod Manager, or extract Mod Manager 1.13.0 into the game folder or one of its first two subfolders.");
+    }
+
     static string chosenPlugin(int selected){
-        bool audio=selected>0&&File.Exists(soundBank);
+        if(selected>0){scanBank();if(bankBroken)throw new Exception(bankStatus);}
+        bool audio=selected>0&&bankToken!=null;
         string name=(audio?"ASJM-Sound-":"ASJM-")+variants[selected]+".dll";
-        if(audio&&digest(soundBank)!="007604D07BBDFD34B01C6DC28D45BC96F038D405CE258EC0EF00129E2C763DDF")
-            throw new Exception("Heel sound bank mismatch. Reinstall the sound pack or remove ASJM-Heel-Sounds.pcm.");
         string file=Path.Combine(root,name);
         if(!File.Exists(file)||digest(file)!=(audio?soundHashes:hashes)[selected])
             throw new Exception("Missing or changed ASJM plug-in. Check "+name);
@@ -218,6 +289,7 @@ internal sealed class Panel : Window {
         if(num(h,0)!=0x53464154||num(h,4)!=5||id<1||id>255||cnt<1||cnt>8192||num(h,20)!=0)return -1;
         byte[] tab=readBlock(f,56,32*cnt,262144);
         HashSet<int> hits=new();
+        bool boots=false;
         for(int j=0;j<tab.Length;j+=32){
             var key=BitConverter.ToUInt64(tab,j);
             if(key!=0x7f5e05f31895e2UL&&key!=0x4ec6ff2b175ad6dUL&&key!=0xd0c40cd6b45b5e93UL&&key!=0xd9f5694673efd16bUL)continue;
@@ -230,15 +302,19 @@ internal sealed class Panel : Window {
             for(int a=0;a<n;a++){
                 int t=40+24*a,k=num(b,t+12),loc=t+24*n+inc+dep;
                 if(!samples.TryGetValue(k,out var probe)||hits.Contains(k)||b[loc+10]!=id||b[loc+11]!=0||BitConverter.ToUInt16(b,loc+8)!=0)continue;
-                if(num(b,t)+(num(b,t+8)>>>8)!=probe.size)continue;
+                long resourceSize=(long)num(b,t)+(num(b,t+8)>>>8);
+                bool bootsModel=k==321713&&resourceSize==2152352;
+                if(bootsModel)probe=(2,2152352,"164AFAAE1E5CD4B19526ACB78F9704D00C13BCE17B41BFE295053F65B436D7FA");
+                if(resourceSize!=probe.size)continue;
                 var raw=decodeBlock(readBlock(f,num(b,loc+12),num(b,loc+16),4194304),probe.size);
-                if(raw.Length==probe.size&&Convert.ToHexString(SHA256.HashData(raw))==probe.sha)hits.Add(k);
+                if(raw.Length==probe.size&&Convert.ToHexString(SHA256.HashData(raw))==probe.sha){hits.Add(k);if(bootsModel)boots=true;}
             }
         }
-        for(int i=0;i<3;i++)if(samples.Where(x=>x.Value.owner==i).All(x=>hits.Contains(x.Key)))return i;
+        for(int i=0;i<3;i++)if(samples.Where(x=>x.Value.owner==i).All(x=>hits.Contains(x.Key)))return i==2&&boots?3:i;
         return -1;
     }
     static void scanMods(){
+        scanBank();
         Array.Fill(mods,"");Array.Fill(filesMod,"");Array.Fill(statusMod,"Original required");
         harnessConflict=oldExtras=false;
         var counts=new int[3];
@@ -250,20 +326,22 @@ internal sealed class Panel : Window {
                 if(new FileInfo(file).Length>65536)continue;
                 string name=File.ReadLines(file).FirstOrDefault(s=>s.StartsWith("custom mod:",StringComparison.Ordinal))?[11..].Trim()??"";
                 if(name.Length==0||name.Length>240||name.Any(char.IsControl)||name.StartsWith("Load order (",StringComparison.OrdinalIgnoreCase))continue;
-                if(name.StartsWith("ASJM ",StringComparison.OrdinalIgnoreCase)){
-                    if(!off&&(name.StartsWith("ASJM Legend Makeup",StringComparison.OrdinalIgnoreCase)||name.StartsWith("ASJM Female Animations",StringComparison.OrdinalIgnoreCase)))oldExtras=true;
+                if(name.Equals("ASJM Legend Makeup",StringComparison.OrdinalIgnoreCase)||name.Equals("ASJM Female Animations",StringComparison.OrdinalIgnoreCase)){
+                    if(!off)oldExtras=true;
                     continue;
                 }
                 string tiger=Path.ChangeExtension(marker,".tiger");
                 if(!File.Exists(tiger))continue;
                 int i=identify(tiger);
                 if(i<0)continue;
+                string edition=i==3?"Boots":"Barefoot";
+                if(i==3)i=2;
                 if(i==2&&!off)harnessConflict=true;
                 if(++counts[i]>1){
                     mods[i]=filesMod[i]="";statusMod[i]="Duplicate originals · keep one copy";continue;
                 }
                 mods[i]=name;filesMod[i]=marker;
-                statusMod[i]=i==2?(off?"Ready · use the Footwear tab":"Disable the original in Mod Manager"):(off?"Installed · off":"Installed · on");
+                statusMod[i]=i==2?edition+(off?" · Ready · use the Footwear tab":" · Disable the original in Mod Manager, then refresh"):(off?"Installed · off":"Installed · on");
             }catch(Exception e)when(e is IOException or UnauthorizedAccessException or InvalidDataException or ArgumentException or OverflowException){continue;}
         }
     }
@@ -282,9 +360,7 @@ internal sealed class Panel : Window {
         string selected=choices(),saved=currentChoices();
         if(saved!=selected){
             if(Process.GetProcessesByName("TrRebootTools.ModManager").Length>0)throw new Exception("Close Mod Manager, then press Apply settings again.");
-            string mm=Path.Combine(modDir,"Mod Manager","TrRebootTools.ModManager.exe");
-            if(!File.Exists(mm))mm=Path.Combine(modDir,"TrRebootTools.ModManager.exe");
-            if(!File.Exists(mm)||digest(mm)!="34F0976BB4E98FB7A8C4C8C6E4267C17E1468790986BEFB2ABAD76430ADDB77D")throw new Exception("Use Mod Manager to apply these choices directly. The built-in switch needs 1.13.0 in the game folder or its Mod Manager subfolder.");
+            string mm=managerPath();
             IsEnabled=false;
             try{
                 for(int i=0;i<2;i++){
@@ -305,10 +381,10 @@ internal sealed class Panel : Window {
     }
 
     public Panel(){
-        Title="ASJM 1.1.1   ·   Shadow of the Tomb Raider";Width=720;Height=880;CanResize=true;MinWidth=565;MinHeight=480;
+        Title="ASJM 1.1.2   ·   Shadow of the Tomb Raider";Width=720;Height=880;CanResize=true;MinWidth=565;MinHeight=480;
         RequestedThemeVariant=Avalonia.Styling.ThemeVariant.Dark;Background=Brush.Parse("#15242B");Foreground=Brushes.White;
         Content=new ScrollViewer{Content=stack};
-        stack.Children.Add(text("SHADOW OF THE TOMB RAIDER      /      ASJM  1.1.1    /    COMPATIBILITY PATCH",12));
+        stack.Children.Add(text("SHADOW OF THE TOMB RAIDER      /      ASJM  1.1.2    /    COMPATIBILITY PATCH",12));
         stack.Children.Add(text("Outfits and physics",25));
         var actions=new StackPanel{Orientation=Avalonia.Layout.Orientation.Horizontal,Spacing=10};
         var save=new Button{Name="ApplyButton",Content="Apply settings",Padding=new Thickness(14,10)};
@@ -367,9 +443,10 @@ internal sealed class Panel : Window {
         heelPage.Children.Add(heels);
         var volume=new Slider{Name="HeelVolume",Minimum=-13,Maximum=12,Value=Math.Clamp(conf.GetValueOrDefault("HeelVolumeDB",0),-13,12),TickFrequency=1,IsSnapToTickEnabled=true,Height=24};
         var soundLabel=text("");
-        void showLevel()=>soundLabel.Text=!File.Exists(soundBank)?"Heel sound pack is absent":!volume.IsEnabled?"Heel sounds require Low or High with lift enabled":volume.Value< -12?"Heel volume    Muted":"Heel volume    "+Math.Round(volume.Value).ToString("+0;-0;0",CultureInfo.InvariantCulture)+" dB";
+        void showLevel()=>soundLabel.Text=bankToken==null?bankStatus:bankStatus+
+            (!volume.IsEnabled?" · Enable Low or High with lift":volume.Value< -12?" · Muted":" · Volume "+Math.Round(volume.Value).ToString("+0;-0;0",CultureInfo.InvariantCulture)+" dB");
         heelPage.Children.Add(soundLabel);heelPage.Children.Add(volume);
-        void showVolume(){volume.IsEnabled=heels.IsEnabled&&heels.IsChecked==true&&File.Exists(soundBank);showLevel();}
+        void showVolume(){volume.IsEnabled=heels.IsEnabled&&heels.IsChecked==true&&bankToken!=null;showLevel();}
         volume.ValueChanged+=(_,_)=>showLevel();
         heels.IsCheckedChanged+=(_,_)=>showVolume();
 
@@ -388,7 +465,7 @@ internal sealed class Panel : Window {
         for(int k=0;k<3;k++){
             int i=k;
             var row=new Grid{ColumnDefinitions=new ColumnDefinitions("*,Auto")};
-            Control item=i==0?makeup:i==1?moves:text("Leather Harness · Barefoot",15);
+            Control item=i==0?makeup:i==1?moves:text("Leather Harness · Barefoot or Boots",15);
             row.Children.Add(item);
             var link=new Button{Content="Nexus #"+pagesMod[i],Padding=new Thickness(12,5)};
             string url="https://www.nexusmods.com/shadowofthetombraider/mods/"+pagesMod[i];
@@ -400,7 +477,7 @@ internal sealed class Panel : Window {
             Grid.SetColumn(link,1);row.Children.Add(link);choicesPage.Children.Add(row);
             summaries[i]=text("",13);choicesPage.Children.Add(summaries[i]);
         }
-        choicesPage.Children.Add(text("Install any of these originals in Mod Manager, then close it and refresh. Leave Leather Harness installed and disabled so the fitted version can use the Footwear switch. Makeup and animations apply with the game closed.",13));
+        choicesPage.Children.Add(text("Install any of these originals in Mod Manager, then close it and refresh. Keep either Boots or Barefoot installed and disabled so the fitted version can use the Footwear switch. Makeup and animations apply with the game closed.",13));
         var trim=new Slider{Minimum=-15,Maximum=15,Value=conf.GetValueOrDefault("HeelzTrimMM",0),TickFrequency=1,IsSnapToTickEnabled=true,Height=26};
         var trimLabel=text("");
         void showTrim()=>trimLabel.Text="Lift adjustment    "+Math.Round(trim.Value).ToString("+0;-0;0",CultureInfo.InvariantCulture)+" mm";
@@ -655,10 +732,13 @@ internal sealed class Panel : Window {
             active.Exited+=()=>Dispatcher.UIThread.Post(async ()=>await finish(active));
             const string key="ASJM_OUTFIT_111";
             string? previous=Environment.GetEnvironmentVariable(key);
+            const string bankKey="ASJM_BANK_112";
+            string? previousBank=Environment.GetEnvironmentVariable(bankKey);
             try{
                 Environment.SetEnvironmentVariable(key,outfitToken(selected));
+                Environment.SetEnvironmentVariable(bankKey,selected>0?bankToken:null);
                 active.Start();
-            }finally{Environment.SetEnvironmentVariable(key,previous);}
+            }finally{Environment.SetEnvironmentVariable(bankKey,previousBank);Environment.SetEnvironmentVariable(key,previous);}
         }catch(Exception e){
             releaseId();var failed=session;session=null;failed?.Dispose();
             state.Text="Launch stopped";info.Text=e.Message;
