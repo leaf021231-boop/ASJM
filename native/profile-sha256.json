@@ -1,0 +1,14 @@
+{
+  "Barefoot/h2data.inc": "90f40be04ae7175cf08474026cf7aec907df613df7c211d8302a2358bbdb8be1",
+  "Barefoot/lightfit.inc": "01bb5481534bcc3278a6712e8923c566c00ba1e13ed6948f649e731b91394307",
+  "Barefoot/pads.inc": "c43e2ce4468b1ba57cc8cf34b4232be4c6f0e3b55f554c935ccf078636154139",
+  "Barefoot/samples.inc": "8f9bbf60e71487bfe260a011193cc13c20dbfce33432e2cb90abbe6ff8fd8df7",
+  "High/h2data.inc": "ea7dd49683faf36115ed98c39e3d453d4472efcc8f04aaae4f86c6db8e0b8406",
+  "High/lightfit.inc": "01bb5481534bcc3278a6712e8923c566c00ba1e13ed6948f649e731b91394307",
+  "High/pads.inc": "5a957db341f65e0ca90e8305cd0dc7cb21d0412713672db239ab07a3438ec23a",
+  "High/samples.inc": "8f9bbf60e71487bfe260a011193cc13c20dbfce33432e2cb90abbe6ff8fd8df7",
+  "Low/h2data.inc": "90f40be04ae7175cf08474026cf7aec907df613df7c211d8302a2358bbdb8be1",
+  "Low/lightfit.inc": "01bb5481534bcc3278a6712e8923c566c00ba1e13ed6948f649e731b91394307",
+  "Low/pads.inc": "c43e2ce4468b1ba57cc8cf34b4232be4c6f0e3b55f554c935ccf078636154139",
+  "Low/samples.inc": "8f9bbf60e71487bfe260a011193cc13c20dbfce33432e2cb90abbe6ff8fd8df7"
+}
